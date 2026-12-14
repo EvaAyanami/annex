@@ -55,10 +55,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         usb = getSystemService(UsbManager::class.java)
-        // Android exige CAMERA pour donner acces a un peripherique video USB
-        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 0)
-        }
+        // CAMERA : exigee par Android pour un peripherique video USB ; RECORD_AUDIO : pour lire le son de la cle
+        val missing = arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
+            .filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 0)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         surface = SurfaceView(this)
         hint = buildHint()
@@ -117,12 +117,65 @@ class MainActivity : Activity() {
             try { stream(device) } catch (e: Exception) { Log.e(TAG, "flux interrompu", e) }
             running = false
         }
+        startAudio()
     }
 
     private fun stop() {
         running = false
         worker?.join(1500)
         worker = null
+        stopAudio()
+    }
+
+    // --- Son : l'audio de la cle est une entree "USB Device In" d'Android, rejouee sur la sortie par defaut ---
+    @Volatile private var audioOn = false
+    private var audioWorker: Thread? = null
+
+    private fun startAudio() {
+        if (audioOn || prefs.getString(K_SOUND, SOUND_PHONE) != SOUND_PHONE) return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val am = getSystemService(android.media.AudioManager::class.java)
+        val input = am.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS)
+            .firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE || it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET }
+            ?: return Log.w(TAG, "pas d'entree audio USB").let { }
+        audioOn = true
+        audioWorker = thread(name = "audio") {
+            val fmt = android.media.AudioFormat.Builder().setSampleRate(48000)
+                .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(android.media.AudioFormat.CHANNEL_IN_STEREO).build()
+            val outFmt = android.media.AudioFormat.Builder().setSampleRate(48000)
+                .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_STEREO).build()
+            val size = android.media.AudioRecord.getMinBufferSize(48000, android.media.AudioFormat.CHANNEL_IN_STEREO, android.media.AudioFormat.ENCODING_PCM_16BIT) * 2
+            val rec = android.media.AudioRecord.Builder()
+                .setAudioSource(android.media.MediaRecorder.AudioSource.UNPROCESSED)
+                .setAudioFormat(fmt).setBufferSizeInBytes(size).build()
+            val track = android.media.AudioTrack.Builder()
+                .setAudioAttributes(android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAudioFormat(outFmt).setBufferSizeInBytes(size)
+                .setPerformanceMode(android.media.AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build()
+            try {
+                rec.setPreferredDevice(input)
+                rec.startRecording(); track.play()
+                val buf = ByteArray(size / 2)
+                while (audioOn) {
+                    val n = rec.read(buf, 0, buf.size)
+                    if (n > 0) { track.setVolume(prefs.getInt(K_VOL, 100) / 100f); track.write(buf, 0, n) }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "son interrompu", e)
+            } finally {
+                rec.release(); track.release()
+            }
+        }
+    }
+
+    private fun stopAudio() {
+        audioOn = false
+        audioWorker?.join(1000)
+        audioWorker = null
     }
 
     private fun stream(device: UsbDevice) {
@@ -221,6 +274,24 @@ class MainActivity : Activity() {
         row("Affichage", if (prefs.getBoolean(K_FILL, false)) "Remplir l'écran" else "Image entière") { toggle(K_FILL) }
         row("Rotation", if (prefs.getBoolean(K_FLIP, false)) "180°" else "0°") { toggle(K_FLIP) }
         row("Images par seconde", if (prefs.getBoolean(K_FPS, false)) "Affichées" else "Masquées") { toggle(K_FPS) }
+        val phone = prefs.getString(K_SOUND, SOUND_PHONE) == SOUND_PHONE
+        row("Son", if (phone) "Sur le téléphone" else "Sur le Mac") {
+            prefs.edit().putString(K_SOUND, if (phone) SOUND_MAC else SOUND_PHONE).apply()
+            if (phone) stopAudio() else startAudio()
+        }
+        if (phone) panel.addView(android.widget.SeekBar(this).apply {
+            max = 100
+            progress = prefs.getInt(K_VOL, 100)
+            contentDescription = "Volume"
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFF9EC5E8.toInt())
+            thumbTintList = progressTintList
+            setPadding(0, dp(12), 0, dp(16))
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: android.widget.SeekBar, v: Int, fromUser: Boolean) { prefs.edit().putInt(K_VOL, v).apply() }
+                override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+            })
+        })
     }
 
     private fun toggle(key: String) = prefs.edit().putBoolean(key, !prefs.getBoolean(key, false)).apply()
@@ -269,6 +340,10 @@ class MainActivity : Activity() {
         const val K_FILL = "remplir"
         const val K_FLIP = "rotation180"
         const val K_FPS = "fps"
+        const val K_SOUND = "son"
+        const val K_VOL = "volume"
+        const val SOUND_PHONE = "telephone"
+        const val SOUND_MAC = "mac"
         const val ACTION_PERMISSION = "fr.rei.secondscreen.USB_PERMISSION"
         const val MATCH = FrameLayout.LayoutParams.MATCH_PARENT
         const val WRAP = FrameLayout.LayoutParams.WRAP_CONTENT

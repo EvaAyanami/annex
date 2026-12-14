@@ -25,7 +25,7 @@ Le téléphone n'a **pas** besoin de prendre en charge les caméras USB au nivea
 
 1. Télécharge `Annex.apk` depuis la page [Releases](../../releases).
 2. Ouvre-le sur le téléphone et autorise l'installation depuis cette source.
-3. Au premier lancement, accepte la permission **Caméra**. Android l'exige pour accéder à un périphérique vidéo USB.
+3. Au premier lancement, accepte les permissions **Caméra** et **Micro**. Android les exige pour accéder à la vidéo et au son d'un périphérique USB. Annex n'utilise ni l'appareil photo ni le micro du téléphone.
 
 ## Utilisation
 
@@ -45,11 +45,14 @@ Touche l'écran pour ouvrir le panneau, puis touche une ligne pour passer à la 
 | Affichage | Image entière (bandes noires) ou Remplir l'écran (recadré) |
 | Rotation | 0° ou 180°, si le téléphone est posé à l'envers |
 | Images par seconde | Affiche un compteur en haut à gauche |
+| Son | **Sur le téléphone** : le son du Mac sort par le haut-parleur du téléphone, ou par le casque ou l'appareil Bluetooth connecté, avec un curseur de volume. **Sur le Mac** : Annex coupe le son de son côté |
+
+Pour que le son arrive au téléphone, choisis la clé comme sortie sur le Mac : **Réglages Système → Son → Sortie**. Pour garder le son sur le Mac, choisis plutôt ses haut-parleurs.
 
 ## Limites
 
 - **Lecture seule** : le tactile ne contrôle pas le Mac.
-- **Pas de son** : la clé capture aussi l'audio, mais Annex ne le lit pas.
+- **Son légèrement décalé** par rapport à l'image, de quelques dizaines de millisecondes.
 - **Environ 30 images par seconde en 1080p**, avec une latence de l'ordre de 100 à 200 ms (compression MJPEG dans la clé, puis décodage). C'est très bien pour une fenêtre de référence, de la musique, un chat ou de la doc, moins pour suivre un curseur rapide.
 - Seules les clés qui envoient la vidéo en **MJPEG** sur un **endpoint bulk** sont prises en charge, ce qui est le cas de la MS2109 testée. Les clés en mode isochrone ne sont pas lues.
 
@@ -61,7 +64,8 @@ Tout tient dans [`MainActivity.kt`](app/src/main/java/fr/rei/secondscreen/MainAc
 2. **Descripteurs** : `Uvc.mjpegFrames` lit les descripteurs bruts de la clé pour lister les tailles MJPEG proposées.
 3. **Négociation UVC** : envoi de `PROBE` (SET puis GET), puis de `COMMIT`, avec le format et la taille choisis.
 4. **Flux** : lecture de l'endpoint bulk avec `UsbDeviceConnection.bulkTransfer`. Chaque paquet commence par un en-tête UVC. Les données s'accumulent jusqu'au bit de fin de trame (EOF) ou au changement du bit FID.
-5. **Affichage** : chaque JPEG est décodé par `BitmapFactory`, en réutilisant le même bitmap, puis dessiné sur un `SurfaceView` avec un canevas matériel.
+5. **Son** : Android expose la partie audio de la clé comme une entrée « USB Device In ». Annex la lit avec `AudioRecord` et la rejoue avec `AudioTrack` en mode basse latence.
+6. **Affichage** : chaque JPEG est décodé par `BitmapFactory`, en réutilisant le même bitmap, puis dessiné sur un `SurfaceView` avec un canevas matériel.
 
 ## Compiler
 
