@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Concept "Annexe" : un grand ecran et son panneau annexe (dessin 256 ramene dans la zone sure de 108) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.25" android:scaleY="0.25" android:translateX="22" android:translateY="22">
+        <path android:fillColor="#9EC5E8"
+            android:pathData="M44,52h128a20,20 0 0 1 20,20v52h-52a24,24 0 0 0 -24,24v36H44a20,20 0 0 1 -20,-20V72a20,20 0 0 1 20,-20z" />
+        <path android:fillColor="#E0263C"
+            android:pathData="M148,140h68a16,16 0 0 1 16,16v44a16,16 0 0 1 -16,16h-68a16,16 0 0 1 -16,-16v-44a16,16 0 0 1 16,-16z" />
+    </group>
+</vector>
